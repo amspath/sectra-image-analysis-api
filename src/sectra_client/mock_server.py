@@ -142,6 +142,8 @@ class MockSectraServer:
                 self.add_slide_files(sid, files)
         # (app_id, result_id) → ResultResponse
         self._results: dict[tuple[str, int], ResultResponse] = {}
+        self._verified: set[tuple[str, int]] = set()
+        self._results_lock = threading.Lock()
         self._result_counters: dict[str, int] = defaultdict(int)
         self._quality_controls: dict[str, QualityControlData] = {}
 
@@ -200,6 +202,25 @@ class MockSectraServer:
         Reads directly from internal state — no HTTP round-trip required.
         """
         return [r for (aid, _), r in self._results.items() if aid == app_id and r.slideId == slide_id]
+
+    def verify_result(self, app_id: str, result_id: int) -> None:
+        """Mark a result as verified, as a clinician does in Sectra (in-process).
+
+        Every later write to it gets a 403. Raises ``KeyError`` if there is no such result.
+        """
+        with self._results_lock:
+            self._results[(app_id, result_id)]
+            self._verified.add((app_id, result_id))
+
+    def delete_result(self, app_id: str, result_id: int) -> None:
+        """Delete a result, as a clinician does in Sectra (in-process).
+
+        Does not send a ``DeleteInvocation``; use :meth:`trigger` for that.
+        Raises ``KeyError`` if there is no such result.
+        """
+        with self._results_lock:
+            del self._results[(app_id, result_id)]
+            self._verified.discard((app_id, result_id))
 
     def trigger(
         self,
@@ -488,13 +509,18 @@ class MockSectraServer:
         ):
             self._verify_token(authorization)
             key = (app_id, result_id)
-            if key not in self._results:
-                raise HTTPException(status_code=404, detail=f"Result {result_id} not found for app {app_id!r}")
-            data = result.model_dump()
-            data["id"] = result_id
-            data["versionId"] = str(uuid.uuid4())
-            updated = ResultResponse(**data)
-            self._results[key] = updated
+            with self._results_lock:
+                if key not in self._results:
+                    raise HTTPException(status_code=404, detail=f"Result {result_id} not found for app {app_id!r}")
+                if key in self._verified:
+                    raise HTTPException(status_code=403, detail=f"Result {result_id} is verified")
+                if result.versionId != self._results[key].versionId:
+                    raise HTTPException(status_code=409, detail=f"versionId of result {result_id} is outdated")
+                data = result.model_dump()
+                data["id"] = result_id
+                data["versionId"] = str(uuid.uuid4())
+                updated = ResultResponse(**data)
+                self._results[key] = updated
             return updated.model_dump()
 
         # ---- PUT /slides/{slide_id}/qualityControl -----------------------
