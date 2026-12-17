@@ -63,6 +63,33 @@ mock.get_results(app_id: str, slide_id: str) -> list[ResultResponse]
 
 Returns results stored in the mock server's memory — useful for asserting your app submitted the expected output.
 
+## Refused writes
+
+`PUT /applications/{app_id}/results/{result_id}` refuses these writes. `SectraClient.update_results()` raises each as a `SectraRequestError` with that `status_code`.
+
+| Status | When |
+|---|---|
+| `404` | The result does not exist, or was deleted |
+| `403` | The result is verified, whatever the `versionId` |
+| `409` | The `versionId` is not the current one. Every successful write changes it |
+
+A refused write changes nothing.
+
+## Verifying and deleting results
+
+```python
+mock.verify_result(app_id: str, result_id: int) -> None
+mock.delete_result(app_id: str, result_id: int) -> None
+```
+
+These do in-process what a clinician does in the Sectra viewer. Both raise `KeyError` if there is no such result. `delete_result` does not notify your app: send a `DeleteInvocation` with `trigger()` for that.
+
+```python
+result = mock.get_results(app_id="my-app", slide_id="slide-001")[0]
+mock.verify_result("my-app", result.id)
+# every update of this result now gets a 403
+```
+
 ## Full round-trip example
 
 ```python
