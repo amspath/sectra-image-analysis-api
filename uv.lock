@@ -1097,6 +1097,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "requests" },
     { name = "requests-toolbelt" },
+    { name = "urllib3" },
 ]
 
 [package.optional-dependencies]
@@ -1122,6 +1123,7 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.12.5" },
     { name = "ty", marker = "extra == 'dev'", specifier = ">=0.0.10" },
     { name = "types-requests", marker = "extra == 'dev'", specifier = ">=2.32.4" },
+    { name = "urllib3", specifier = ">=1.26" },
 ]
 provides-extras = ["dev"]
 

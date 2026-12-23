@@ -27,7 +27,7 @@ from sectra_client.schemas.image import (
 from sectra_client.schemas.info import ApplicationInfo
 from sectra_client.schemas.invocation import Invocation, NewImageFilesInvocation
 from sectra_client.schemas.quality_control import QualityControl, QualityControlData
-from sectra_client.schemas.results import AdaptedResult, Result, ResultResponse
+from sectra_client.schemas.results import AdaptedResult, PatchResultContent, Result, ResultResponse
 
 # ---------------------------------------------------------------------------
 # Helpers for generating fake slide data
@@ -206,10 +206,16 @@ class MockSectraServer:
     def verify_result(self, app_id: str, result_id: int) -> None:
         """Mark a result as verified, as a clinician does in Sectra (in-process).
 
-        Every later write to it gets a 403. Raises ``KeyError`` if there is no such result.
+        Every later write to it gets a 403. Raises ``KeyError`` if there is no such result, and
+        ``ValueError`` if it has no verify button: only a patch panel that allows it does.
         """
         with self._results_lock:
-            self._results[(app_id, result_id)]
+            result = self._results[(app_id, result_id)].data.result
+            if not isinstance(result, PatchResultContent):
+                raise ValueError(f"Result {result_id} is not a patch panel, so it cannot be verified")
+            allowed = result.content.statuses.get("allowVerify")
+            if allowed and allowed.value is False:
+                raise ValueError(f"Result {result_id} does not allow verifying")
             self._verified.add((app_id, result_id))
 
     def delete_result(self, app_id: str, result_id: int) -> None:
