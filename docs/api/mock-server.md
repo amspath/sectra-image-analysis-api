@@ -82,7 +82,7 @@ mock.verify_result(app_id: str, result_id: int) -> None
 mock.delete_result(app_id: str, result_id: int) -> None
 ```
 
-These do in-process what a clinician does in the Sectra viewer. Both raise `KeyError` if there is no such result. `delete_result` does not notify your app: send a `DeleteInvocation` with `trigger()` for that.
+These do in-process what a clinician does in the Sectra viewer. Both raise `KeyError` if there is no such result. Only a patch panel can be verified: `verify_result` raises `ValueError` for an overlay, and for a panel with `allowVerify` set to false. `delete_result` does not notify your app: send a `DeleteInvocation` with `trigger()` for that.
 
 ```python
 result = mock.get_results(app_id="my-app", slide_id="slide-001")[0]

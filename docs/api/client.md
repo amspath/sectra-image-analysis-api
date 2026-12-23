@@ -18,6 +18,8 @@ SectraClient(url: str, token: str, _allow_http: bool = False)
 | `token` | Auth token (from `callbackInfo.token`) |
 | `_allow_http` | Whether to allow plain HTTP during communication with Sectra (useful for `MockSectraServer`) |
 
+When no connection can be made, a call is tried again up to three times, after 0, 2 and 4 seconds. A request that Sectra may have received is never sent again. After that the call raises `requests.exceptions.ConnectionError`.
+
 ## Properties
 
 | Property | Type | Description |

@@ -5,7 +5,18 @@ import pytest
 
 from sectra_client import SectraClient
 from sectra_client.mock_server import MockSectraServer
-from sectra_client.schemas import AdaptedResult, PrimitiveResultContent, Result, ResultData, ResultResponse
+from sectra_client.schemas import (
+    AdaptedResult,
+    Patch,
+    PatchContent,
+    PatchResultContent,
+    Point,
+    PrimitiveResultContent,
+    Result,
+    ResultData,
+    ResultResponse,
+    Status,
+)
 from sectra_client.utils.errors import SectraRequestError
 
 APP, SLIDE = "my-app", "slide-1"
@@ -23,10 +34,29 @@ def client(mock: MockSectraServer) -> Iterator[SectraClient]:
         yield client
 
 
+def panel(allow_verify: bool = True) -> PatchResultContent:
+    return PatchResultContent(
+        content=PatchContent(
+            description="",
+            polygons=[],
+            patches=[Patch(tag=0, position=Point(x=0.5, y=0.5), sortKeyValue=0)],
+            actions=[],
+            tags=["Tumor"],
+            patchSize=128,
+            magnification=1,
+            statuses={"allowVerify": Status(value=allow_verify)},
+        )
+    )
+
+
+def create(client: SectraClient, content: PatchResultContent | PrimitiveResultContent) -> ResultResponse:
+    data = ResultData(result=content)
+    return client.create_results(APP, Result(slideId=SLIDE, displayResult="v1", applicationVersion="1", data=data))
+
+
 @pytest.fixture
 def created(client: SectraClient) -> ResultResponse:
-    data = ResultData(result=PrimitiveResultContent(content=[]))
-    return client.create_results(APP, Result(slideId=SLIDE, displayResult="v1", applicationVersion="1", data=data))
+    return create(client, panel())
 
 
 def write(client: SectraClient, current: ResultResponse, text: str) -> ResultResponse:
@@ -77,6 +107,14 @@ def test_verifying_one_result_leaves_others_writable(mock, client, created):
     other = client.create_results(APP, Result(**created.model_dump(exclude={"id", "versionId"})))
     mock.verify_result(APP, created.id)
     assert write(client, other, "v2").displayResult == "v2"
+
+
+@pytest.mark.parametrize("content", [PrimitiveResultContent(content=[]), panel(allow_verify=False)])
+def test_only_a_panel_that_allows_it_can_be_verified(mock, client, content):
+    result = create(client, content)
+    with pytest.raises(ValueError):
+        mock.verify_result(APP, result.id)
+    assert write(client, result, "v2").displayResult == "v2"
 
 
 def test_a_deleted_result_is_gone(mock, client, created):

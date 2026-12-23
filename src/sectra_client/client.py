@@ -6,7 +6,9 @@ from typing import List, Optional, cast
 from urllib.parse import urlsplit, urlunsplit
 
 import requests
+from requests.adapters import HTTPAdapter
 from requests_toolbelt.multipart import decoder
+from urllib3.util import Retry
 
 from sectra_client.schemas import (
     AdaptedResult,
@@ -19,7 +21,7 @@ from sectra_client.schemas import (
 )
 from sectra_client.schemas.image import LabelImage
 from sectra_client.utils.errors import SectraRequestError
-from sectra_client.utils.helpers import JSONPayload, connection_retry
+from sectra_client.utils.helpers import JSONPayload
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +29,10 @@ logger = logging.getLogger(__name__)
 # is plenty. Without this every client construction costs a /info round trip.
 _INFO_TTL_SECONDS = 3600
 _info_cache: dict[str, tuple[float, ApplicationInfo]] = {}
+
+# Only a connection that was never made is tried again, up to three times, after 0, 2 and 4 seconds.
+# Once Sectra may have the request, sending it again could create the same result twice.
+_RETRY = Retry(3, read=False, other=0, backoff_factor=1, respect_retry_after_header=False)
 
 class SectraClient:
     __slots__ = ("_url", "_token", "version_info", "_headers", "_session", "_timeout")
@@ -58,6 +64,7 @@ class SectraClient:
 
         self._session = requests.Session()
         self._session.headers.update(self._headers)
+        self._session.mount(f"{scheme}://", HTTPAdapter(max_retries=_RETRY))
 
         self.version_info = self._retrieve_version_info()
 
@@ -76,7 +83,6 @@ class SectraClient:
             "X-Sectra-SoftwareVersion": self.version_info.softwareVersion,
         }
 
-    @connection_retry()
     def _get(self, path: str, **kwargs) -> JSONPayload:
         url = f"{self._url}{path}"
         resp = self._session.get(url, params=kwargs, timeout=self._timeout)  # headers already on session
@@ -84,7 +90,6 @@ class SectraClient:
             raise SectraRequestError(resp.status_code, resp.text, path)
         return resp.json()
 
-    @connection_retry()
     def _get_raw(self, path: str, **kwargs) -> requests.Response:
         url = f"{self._url}{path}"
         resp = self._session.get(url, params=kwargs, timeout=self._timeout)
@@ -92,7 +97,6 @@ class SectraClient:
             raise SectraRequestError(resp.status_code, resp.text, path)
         return resp
 
-    @connection_retry()
     def _post(self, path: str, payload: JSONPayload, parse_response: bool = True) -> Optional[JSONPayload]:
         url = f"{self._url}{path}"
         resp = self._session.post(url, json=payload, timeout=self._timeout)
@@ -102,7 +106,6 @@ class SectraClient:
             return resp.json()
         return None
 
-    @connection_retry()
     def _put(self, path: str, values: JSONPayload, parse_response: bool = True) -> Optional[JSONPayload]:
         url = f"{self._url}{path}"
         resp = self._session.put(url, json=values, timeout=self._timeout)
